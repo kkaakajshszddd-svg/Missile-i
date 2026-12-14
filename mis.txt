@@ -1,0 +1,611 @@
+-- ============================================
+-- MISSILE v3 - Medium Menu + Height Input (English)
+-- ============================================
+
+print("=== START ===")
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+
+local lp = Players.LocalPlayer
+local cam = Workspace.CurrentCamera
+print("LP:", lp.Name)
+
+local SPEED = 300
+local FLY_HEIGHT = 400
+local FLOAT_ABOVE = 20
+local ROT_SPEED = 60
+local CLIMB_RADIUS = 40
+local RAPID_INTERVAL = 1.0
+
+local MISSILES = {}
+local ACTIVE = false
+local TARGET_PLAYER = nil
+local TARGET_MODE = "AUTO"
+local RAPID_MODE = false
+
+local C_BG    = Color3.fromRGB(0, 0, 0)
+local C_PANEL = Color3.fromRGB(15, 15, 15)
+local C_BTN   = Color3.fromRGB(35, 35, 35)
+local C_TEXT  = Color3.fromRGB(255, 255, 255)
+local C_DIM   = Color3.fromRGB(140, 140, 140)
+local C_INPUT = Color3.fromRGB(25, 25, 25)
+
+local gui = Instance.new("ScreenGui")
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = game:GetService("CoreGui")
+print("GUI OK")
+
+local function draggable(f)
+    local d, s, p
+    f.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 
+           or i.UserInputType == Enum.UserInputType.Touch then
+            d = true; s = i.Position; p = f.Position
+        end
+    end)
+    UIS.InputChanged:Connect(function(i)
+        if d and (i.UserInputType == Enum.UserInputType.MouseMovement 
+                  or i.UserInputType == Enum.UserInputType.Touch) then
+            local delta = i.Position - s
+            f.Position = UDim2.new(p.X.Scale, p.X.Offset + delta.X,
+                                    p.Y.Scale, p.Y.Offset + delta.Y)
+        end
+    end)
+    UIS.InputEnded:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1 
+           or i.UserInputType == Enum.UserInputType.Touch then
+            d = false
+        end
+    end)
+end
+
+-- TOGGLE
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.fromOffset(48, 48)
+toggleBtn.Position = UDim2.new(1, -58, 0, 20)
+toggleBtn.BackgroundColor3 = C_TEXT
+toggleBtn.Text = "🚀"
+toggleBtn.TextSize = 22
+toggleBtn.TextColor3 = C_BG
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.Active = true
+toggleBtn.Parent = gui
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 12)
+
+-- MENU (200x270)
+local menu = Instance.new("Frame")
+menu.Size = UDim2.fromOffset(200, 270)
+menu.Position = UDim2.fromOffset(20, 60)
+menu.BackgroundColor3 = C_PANEL
+menu.Active = true
+menu.Visible = true
+menu.Parent = gui
+Instance.new("UICorner", menu).CornerRadius = UDim.new(0, 10)
+
+local mS = Instance.new("UIStroke")
+mS.Color = C_DIM
+mS.Thickness = 1.5
+mS.Parent = menu
+
+draggable(menu)
+draggable(toggleBtn)
+
+-- TITLE
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 22)
+title.BackgroundTransparency = 1
+title.Text = "🚀 MISSILE"
+title.TextColor3 = C_TEXT
+title.Font = Enum.Font.GothamBold
+title.TextSize = 12
+title.Parent = menu
+
+-- BUTTON HELPER
+local function mkBtn(text, x, y, w, h)
+    local b = Instance.new("TextButton")
+    if w == 1 then
+        b.Size = UDim2.new(1, -16, 0, h or 28)
+        b.Position = UDim2.fromOffset(8, y)
+    else
+        b.Size = UDim2.new(0.5, -12, 0, h or 26)
+        if x == "L" then
+            b.Position = UDim2.fromOffset(8, y)
+        else
+            b.Position = UDim2.new(0.5, 4, 0, y)
+        end
+    end
+    b.BackgroundColor3 = C_BTN
+    b.TextColor3 = C_TEXT
+    b.Text = text
+    b.TextSize = 11
+    b.Font = Enum.Font.GothamBold
+    b.Active = true
+    b.Parent = menu
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+    return b
+end
+
+local addBtn    = mkBtn("➕ ADD BOMB", nil, 26, 1, 30)
+local singleBtn = mkBtn("🎯 SHOOT 1", "L", 60, 0.5, 28)
+local rapidBtn  = mkBtn("⚡ RAPID FIRE", "R", 60, 0.5, 28)
+local pencilBtn = mkBtn("✏ SHOOT ALL", "L", 92, 0.5, 28)
+local clearBtn  = mkBtn("🗑 CLEAR ALL", "R", 92, 0.5, 28)
+local targetBtn = mkBtn("👤 SELECT PLAYER", "L", 124, 0.5, 28)
+local infoLbl   = mkBtn("📊 0 MISSILES", "R", 124, 0.5, 28)
+infoLbl.TextSize = 10
+infoLbl.TextColor3 = C_DIM
+infoLbl.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+
+-- HEIGHT
+local hLabel = Instance.new("TextLabel")
+hLabel.Size = UDim2.new(1, -16, 0, 20)
+hLabel.Position = UDim2.fromOffset(8, 158)
+hLabel.BackgroundTransparency = 1
+hLabel.Text = "📏 Circle Height:"
+hLabel.TextColor3 = C_TEXT
+hLabel.Font = Enum.Font.GothamBold
+hLabel.TextSize = 11
+hLabel.TextXAlignment = Enum.TextXAlignment.Left
+hLabel.Parent = menu
+
+local hBox = Instance.new("TextBox")
+hBox.Size = UDim2.new(1, -16, 0, 28)
+hBox.Position = UDim2.fromOffset(8, 180)
+hBox.BackgroundColor3 = C_INPUT
+hBox.TextColor3 = C_TEXT
+hBox.Text = "20"
+hBox.PlaceholderText = "Enter number..."
+hBox.PlaceholderColor3 = C_DIM
+hBox.TextSize = 12
+hBox.Font = Enum.Font.GothamBold
+hBox.ClearTextOnFocus = false
+hBox.Parent = menu
+Instance.new("UICorner", hBox).CornerRadius = UDim.new(0, 6)
+
+local hbS = Instance.new("UIStroke")
+hbS.Color = C_DIM
+hbS.Thickness = 1
+hbS.Parent = hBox
+
+local applyBtn = mkBtn("✅ APPLY", "L", 214, 0.5, 28)
+local resetBtn = mkBtn("🔄 RESET 20", "R", 214, 0.5, 28)
+
+print("Menu OK")
+
+-- TARGET PANEL
+local targetPanel = Instance.new("Frame")
+targetPanel.Size = UDim2.fromOffset(180, 240)
+targetPanel.Position = UDim2.fromOffset(230, 60)
+targetPanel.BackgroundColor3 = C_PANEL
+targetPanel.Visible = false
+targetPanel.Active = true
+targetPanel.Parent = gui
+Instance.new("UICorner", targetPanel).CornerRadius = UDim.new(0, 10)
+
+local pS = Instance.new("UIStroke")
+pS.Color = C_DIM
+pS.Thickness = 1.5
+pS.Parent = targetPanel
+
+draggable(targetPanel)
+
+local pTitle = Instance.new("TextLabel")
+pTitle.Size = UDim2.new(1, 0, 0, 22)
+pTitle.BackgroundTransparency = 1
+pTitle.Text = "👤 SELECT PLAYER"
+pTitle.TextColor3 = C_TEXT
+pTitle.Font = Enum.Font.GothamBold
+pTitle.TextSize = 11
+pTitle.Parent = targetPanel
+
+local autoItem = Instance.new("TextButton")
+autoItem.Size = UDim2.new(1, -10, 0, 24)
+autoItem.Position = UDim2.fromOffset(5, 24)
+autoItem.BackgroundColor3 = C_BTN
+autoItem.TextColor3 = C_TEXT
+autoItem.Text = "🎲 AUTO DISTRIBUTE"
+autoItem.TextSize = 10
+autoItem.Font = Enum.Font.GothamBold
+autoItem.Active = true
+autoItem.Parent = targetPanel
+Instance.new("UICorner", autoItem).CornerRadius = UDim.new(0, 5)
+
+local targetList = Instance.new("ScrollingFrame")
+targetList.Size = UDim2.new(1, -10, 1, -56)
+targetList.Position = UDim2.fromOffset(5, 52)
+targetList.BackgroundTransparency = 1
+targetList.BorderSizePixel = 0
+targetList.ScrollBarThickness = 3
+targetList.CanvasSize = UDim2.new(0, 0, 0, 0)
+targetList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+targetList.Parent = targetPanel
+
+local ll = Instance.new("UIListLayout")
+ll.Padding = UDim.new(0, 3)
+ll.Parent = targetList
+
+local function buildTargetList()
+    for _, c in ipairs(targetList:GetChildren()) do
+        if c:IsA("TextButton") then c:Destroy() end
+    end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= lp then
+            local isSel = (TARGET_MODE == "PLAYER" and TARGET_PLAYER == p)
+            local btn = Instance.new("TextButton")
+            btn.Size = UDim2.new(1, -6, 0, 24)
+            btn.BackgroundColor3 = isSel and C_TEXT or C_BTN
+            btn.TextColor3 = isSel and C_BG or C_TEXT
+            btn.Text = "👤 " .. string.sub(p.Name, 1, 14)
+            btn.TextSize = 10
+            btn.Font = Enum.Font.GothamBold
+            btn.Active = true
+            btn.Parent = targetList
+            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 5)
+            btn.MouseButton1Click:Connect(function()
+                TARGET_MODE = "PLAYER"
+                TARGET_PLAYER = p
+                infoLbl.Text = "📊 " .. #MISSILES .. " | " .. string.sub(p.Name, 1, 6)
+                targetBtn.Text = "✅ " .. string.sub(p.Name, 1, 8)
+                targetBtn.BackgroundColor3 = C_TEXT
+                targetBtn.TextColor3 = C_BG
+                targetPanel.Visible = false
+            end)
+        end
+    end
+end
+
+autoItem.MouseButton1Click:Connect(function()
+    TARGET_MODE = "AUTO"
+    TARGET_PLAYER = nil
+    infoLbl.Text = "📊 " .. #MISSILES .. " MISSILES"
+    targetBtn.Text = "👤 SELECT PLAYER"
+    targetBtn.BackgroundColor3 = C_BTN
+    targetBtn.TextColor3 = C_TEXT
+    targetPanel.Visible = false
+end)
+
+targetBtn.MouseButton1Click:Connect(function()
+    targetPanel.Visible = not targetPanel.Visible
+    if targetPanel.Visible then buildTargetList() end
+end)
+
+print("Panel OK")
+
+-- HELPERS
+local function getHRP(p)
+    if not p or not p.Character then return nil end
+    return p.Character:FindFirstChild("HumanoidRootPart")
+end
+
+local function isAlive(p)
+    if not p or not p.Character then return false end
+    local h = p.Character:FindFirstChildOfClass("Humanoid")
+    return h and h.Health > 0
+end
+
+local function isBomb(name)
+    local n = string.lower(name)
+    for _, k in ipairs({"missile","rocket","bomb","projectile","grenade","tnt"}) do
+        if string.find(n, k) then return true end
+    end
+    return false
+end
+
+local function has(part)
+    for _, m in ipairs(MISSILES) do
+        if m.part == part then return true end
+    end
+    return false
+end
+
+local function updateCount()
+    if TARGET_MODE == "PLAYER" and TARGET_PLAYER then
+        infoLbl.Text = "📊 " .. #MISSILES .. " | " .. string.sub(TARGET_PLAYER.Name, 1, 6)
+    else
+        infoLbl.Text = "📊 " .. #MISSILES .. " MISSILES"
+    end
+end
+
+local function fireOne()
+    local shot = nil
+    for _, m in ipairs(MISSILES) do
+        if m.part and m.part.Parent and m.phase == "FLOAT" then
+            shot = m; break
+        end
+    end
+    if not shot then return false end
+    
+    if TARGET_MODE == "PLAYER" and TARGET_PLAYER and isAlive(TARGET_PLAYER) then
+        shot.target = TARGET_PLAYER
+    else
+        local best, bestD = nil, math.huge
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= lp and isAlive(p) then
+                local hrp = getHRP(p)
+                if hrp then
+                    local d = (hrp.Position - shot.part.Position).Magnitude
+                    if d < bestD then bestD = d; best = p end
+                end
+            end
+        end
+        shot.target = best
+    end
+    
+    if not shot.target then return false end
+    shot.phase = "CLIMB"
+    shot.climbAngle = math.rad(math.random(0, 360))
+    if shot.part then shot.part.Anchored = false end
+    ACTIVE = true
+    return true
+end
+
+-- APPLY HEIGHT
+local function applyHeight()
+    local num = tonumber(hBox.Text)
+    if num and num >= 0 then
+        FLOAT_ABOVE = num
+        hBox.Text = tostring(math.floor(num))
+        applyBtn.Text = "✅ OK"
+        task.wait(0.8)
+        applyBtn.Text = "✅ APPLY"
+        print("New height:", FLOAT_ABOVE)
+    else
+        hBox.Text = tostring(math.floor(FLOAT_ABOVE))
+        applyBtn.Text = "❌ INVALID"
+        task.wait(0.8)
+        applyBtn.Text = "✅ APPLY"
+    end
+end
+
+applyBtn.MouseButton1Click:Connect(applyHeight)
+
+hBox.FocusLost:Connect(function()
+    applyHeight()
+end)
+
+resetBtn.MouseButton1Click:Connect(function()
+    FLOAT_ABOVE = 20
+    hBox.Text = "20"
+    resetBtn.Text = "🔄 OK"
+    task.wait(0.8)
+    resetBtn.Text = "🔄 RESET 20"
+end)
+
+-- ADD BOMB
+addBtn.MouseButton1Click:Connect(function()
+    local origin = cam.CFrame.Position
+    local dir = cam.CFrame.LookVector * 2000
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {lp.Character}
+    
+    local result = Workspace:Raycast(origin, dir, params)
+    if not result then
+        addBtn.Text = "❌ NOT FOUND"
+        task.wait(1); addBtn.Text = "➕ ADD BOMB"; return
+    end
+    
+    local obj = result.Instance
+    local found = nil
+    for i = 1, 15 do
+        if not obj then break end
+        if isBomb(obj.Name) then found = obj; break end
+        obj = obj.Parent
+    end
+    
+    if found then
+        local part = found:IsA("BasePart") and found or found:FindFirstChildWhichIsA("BasePart", true)
+        if part and not has(part) then
+            part.Anchored = true
+            part.CanCollide = false
+            pcall(function() part:SetNetworkOwner(lp) end)
+            table.insert(MISSILES, {
+                part = part, target = nil, phase = "FLOAT",
+                climbAngle = math.rad(math.random(0, 360))
+            })
+            updateCount()
+            addBtn.Text = "✅ +1 (" .. #MISSILES .. ")"
+            task.wait(0.8); addBtn.Text = "➕ ADD BOMB"
+        else
+            addBtn.Text = "⚠️ ALREADY ADDED"
+            task.wait(1); addBtn.Text = "➕ ADD BOMB"
+        end
+    else
+        addBtn.Text = "❌ NOT A BOMB"
+        task.wait(1.5); addBtn.Text = "➕ ADD BOMB"
+    end
+end)
+
+-- SHOOT 1
+singleBtn.MouseButton1Click:Connect(function()
+    if #MISSILES == 0 then
+        singleBtn.Text = "❌ EMPTY"
+        task.wait(1.2); singleBtn.Text = "🎯 SHOOT 1"; return
+    end
+    if fireOne() then
+        singleBtn.Text = "🎯 OK"
+        task.wait(0.6); singleBtn.Text = "🎯 SHOOT 1"
+    else
+        singleBtn.Text = "❌ NO TARGET"
+        task.wait(1.2); singleBtn.Text = "🎯 SHOOT 1"
+    end
+end)
+
+-- RAPID FIRE
+rapidBtn.MouseButton1Click:Connect(function()
+    RAPID_MODE = not RAPID_MODE
+    if RAPID_MODE then
+        rapidBtn.Text = "⚡ ACTIVE"
+        rapidBtn.BackgroundColor3 = C_TEXT
+        rapidBtn.TextColor3 = C_BG
+        task.spawn(function()
+            while RAPID_MODE do
+                task.wait(RAPID_INTERVAL)
+                if RAPID_MODE then
+                    local remain = 0
+                    for _, m in ipairs(MISSILES) do
+                        if m.part and m.part.Parent and m.phase == "FLOAT" then
+                            remain = remain + 1
+                        end
+                    end
+                    if remain == 0 or not fireOne() then
+                        RAPID_MODE = false
+                        rapidBtn.Text = "⚡ RAPID FIRE"
+                        rapidBtn.BackgroundColor3 = C_BTN
+                        rapidBtn.TextColor3 = C_TEXT
+                        break
+                    end
+                end
+            end
+        end)
+    else
+        rapidBtn.Text = "⚡ RAPID FIRE"
+        rapidBtn.BackgroundColor3 = C_BTN
+        rapidBtn.TextColor3 = C_TEXT
+    end
+end)
+
+-- SHOOT ALL
+pencilBtn.MouseButton1Click:Connect(function()
+    if #MISSILES == 0 then
+        pencilBtn.Text = "❌ EMPTY"
+        task.wait(1.2); pencilBtn.Text = "✏ SHOOT ALL"; return
+    end
+    
+    local players = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= lp and isAlive(p) then table.insert(players, p) end
+    end
+    if #players == 0 then
+        pencilBtn.Text = "❌ NO TARGET"
+        task.wait(1.2); pencilBtn.Text = "✏ SHOOT ALL"; return
+    end
+    
+    local floats = {}
+    for _, m in ipairs(MISSILES) do
+        if m.part and m.part.Parent and m.phase == "FLOAT" then
+            table.insert(floats, m)
+        end
+    end
+    if #floats == 0 then
+        pencilBtn.Text = "❌ OUT"
+        task.wait(1.2); pencilBtn.Text = "✏ SHOOT ALL"; return
+    end
+    
+    local myHRP = getHRP(lp)
+    for i, m in ipairs(floats) do
+        if TARGET_MODE == "PLAYER" and TARGET_PLAYER and isAlive(TARGET_PLAYER) then
+            m.target = TARGET_PLAYER
+        else
+            local idx = ((i - 1) % #players) + 1
+            m.target = players[idx]
+        end
+        m.phase = "CLIMB"
+        m.climbAngle = math.rad((i - 1) * (360 / #floats))
+        if m.part and myHRP then
+            local angle = m.climbAngle
+            local pos = myHRP.Position + Vector3.new(
+                math.cos(angle) * CLIMB_RADIUS, FLOAT_ABOVE,
+                math.sin(angle) * CLIMB_RADIUS)
+            m.part.CFrame = CFrame.new(pos)
+            m.part.Anchored = false
+        end
+    end
+    
+    ACTIVE = true
+    pencilBtn.Text = "✏ " .. #floats
+    pencilBtn.BackgroundColor3 = C_TEXT
+    pencilBtn.TextColor3 = C_BG
+    task.wait(1.5)
+    pencilBtn.Text = "✏ SHOOT ALL"
+    pencilBtn.BackgroundColor3 = C_BTN
+    pencilBtn.TextColor3 = C_TEXT
+end)
+
+-- CLEAR ALL
+clearBtn.MouseButton1Click:Connect(function()
+    RAPID_MODE = false
+    MISSILES = {}
+    ACTIVE = false
+    TARGET_PLAYER = nil
+    TARGET_MODE = "AUTO"
+    updateCount()
+    targetBtn.Text = "👤 SELECT PLAYER"
+    targetBtn.BackgroundColor3 = C_BTN
+    targetBtn.TextColor3 = C_TEXT
+    rapidBtn.Text = "⚡ RAPID FIRE"
+    rapidBtn.BackgroundColor3 = C_BTN
+    rapidBtn.TextColor3 = C_TEXT
+    clearBtn.Text = "🗑 OK"
+    task.wait(1); clearBtn.Text = "🗑 CLEAR ALL"
+end)
+
+toggleBtn.MouseButton1Click:Connect(function()
+    menu.Visible = not menu.Visible
+    if not menu.Visible then targetPanel.Visible = false end
+end)
+
+-- LOOP
+RunService.Heartbeat:Connect(function(dt)
+    if not ACTIVE then
+        local myHRP = getHRP(lp)
+        if myHRP then
+            local total = 0
+            for _, m in ipairs(MISSILES) do
+                if m.part and m.part.Parent and m.phase == "FLOAT" then
+                    total = total + 1
+                end
+            end
+            if total > 0 then
+                local radius = math.max(12, total * 1.8)
+                local baseAngle = tick() * ROT_SPEED
+                local idx = 0
+                for _, m in ipairs(MISSILES) do
+                    if m.part and m.part.Parent and m.phase == "FLOAT" then
+                        idx = idx + 1
+                        local angle = math.rad(baseAngle + (idx - 1) * (360 / total))
+                        local ox = math.cos(angle) * radius
+                        local oz = math.sin(angle) * radius
+                        local pos = myHRP.Position + Vector3.new(ox, FLOAT_ABOVE, oz)
+                        local lookDir = Vector3.new(-math.sin(angle), 0, math.cos(angle))
+                        m.part.CFrame = CFrame.lookAt(pos, pos + lookDir)
+                    end
+                end
+            end
+        end
+        return
+    end
+    
+    if #MISSILES == 0 then ACTIVE = false; return end
+    
+    for i = #MISSILES, 1, -1 do
+        local m = MISSILES[i]
+        if not m.part or not m.part.Parent then
+            table.remove(MISSILES, i)
+        else
+            local mpos = m.part.Position
+            local dir = Vector3.zero
+            if m.phase == "CLIMB" then
+                if mpos.Y < FLY_HEIGHT - 5 then dir = Vector3.new(0, 1, 0)
+                else m.phase = "DIVE" end
+            end
+            if m.phase == "DIVE" then
+                local hrp = getHRP(m.target)
+                if hrp then
+                    local toT = hrp.Position - mpos
+                    if toT.Magnitude > 2 then dir = toT.Unit end
+                end
+            end
+            if dir.Magnitude > 0.01 then
+                m.part.CFrame = CFrame.lookAt(mpos, mpos + dir)
+                m.part.AssemblyLinearVelocity = dir * SPEED
+            end
+        end
+    end
+end)
+
+print("=== READY ===")
